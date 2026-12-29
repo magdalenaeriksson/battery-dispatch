@@ -123,3 +123,10 @@ class DynamicProgram:
         deviation = self.model.deviation(seen[able, -1], self.days[i])
         trade[able] = seen[able, -1] >= self.cost_of_a_cycle(i, left[able], deviation)
         return trade
+
+
+def perfect_foresight(earnings, cycles=YEARLY_CYCLES):
+    """Strategy 3: the best positive days of the year, picked with hindsight."""
+    earnings = np.nan_to_num(np.atleast_2d(np.asarray(earnings, dtype=float)), nan=-1.0)
+    rank = np.argsort(np.argsort(-earnings, axis=1, kind="stable"), axis=1)
+    return (rank < cycles) & (earnings > 0)
