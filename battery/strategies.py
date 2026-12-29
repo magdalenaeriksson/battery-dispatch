@@ -39,6 +39,20 @@ def naive():
     return lambda i, seen, left: np.ones(len(seen), dtype=bool)
 
 
+def level_for(earnings, cycles=YEARLY_CYCLES):
+    """The bar that would have given this many cycles a year over full past years."""
+    years = earnings.index.year.nunique()
+    return float(np.sort(earnings.dropna())[::-1][cycles * years - 1])
+
+
+def fixed_bar(bar, n_days):
+    """Reference line: trade days that earn at least the bar, the same bar all year.
+
+    Once there are enough cycles for all days left, trade every positive day.
+    """
+    return lambda i, seen, left: (seen[:, -1] >= bar) | (left >= n_days - i)
+
+
 def deterministic(forecast):
     """Trade if today ranks among the best k of today and the forecast days, k = cycles left.
 

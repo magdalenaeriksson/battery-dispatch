@@ -3,7 +3,7 @@
     python calibrate.py            all three parts
     python calibrate.py trial      calibrate on 2023, run every strategy on 2024
     python calibrate.py final      calibrate on 2023-2024 and freeze the choices
-    python calibrate.py simulate   strategies 1 and 2 on simulated years
+    python calibrate.py simulate   strategies 1, 2 and the reference lines on simulated years
 
 The parts do not depend on each other, so they can run at the same time.
 """
@@ -16,12 +16,14 @@ import pandas as pd
 
 from battery.cycle import daily_earnings
 from battery.data import flag_days, load_prices
-from battery.evaluate import calibrate, forecast_errors, run_year, summarise
+from battery.evaluate import calibrate, forecast_errors, level_check, run_year, summarise
 from battery.ou import fit
 from battery.strategies import (
     YEARLY_CYCLES,
     DynamicProgram,
     deterministic,
+    fixed_bar,
+    level_for,
     naive,
     perfect_foresight,
     run,
@@ -47,18 +49,28 @@ def trial(earnings):
     result.to_csv(RESULTS / "trial_2024.csv")
     errors.to_csv(RESULTS / "trial_2024_forecast_errors.csv")
     print("\nTRIAL model:", calibration.model, "\nboosting settings:", calibration.settings)
+    print("fixed bar:", calibration.bar)
     show("TRIAL tuning, MAE (EUR), best five", scores.head())
     show("TRIAL tuning, seasonal forecast on the same windows", reference)
     show("TRIAL: calibrated on 2023, run on 2024", result)
     show("TRIAL: forecast errors by days ahead (EUR)", errors)
+    level, facts = level_check(calibration.model, earnings, 2024)
+    level.to_csv(RESULTS / "trial_2024_level.csv")
+    show("TRIAL: daily earnings in 2024 against the model (EUR)", level)
+    show("TRIAL: the year as a whole", facts)
 
 
 def final(earnings):
     calibration, (scores, reference) = calibrate(earnings, "2024-12-31", FINAL_WINDOWS)
-    frozen = {"model": calibration.model.to_dict(), "boosting": calibration.settings}
+    frozen = {
+        "model": calibration.model.to_dict(),
+        "boosting": calibration.settings,
+        "fixed_bar": calibration.bar,
+    }
     (RESULTS / "params.json").write_text(json.dumps(frozen, indent=2) + "\n")
     scores.to_csv(RESULTS / "tuning.csv")
     print("\nFINAL model:", calibration.model, "\nboosting settings:", calibration.settings)
+    print("fixed bar:", calibration.bar)
     show("FINAL tuning, MAE (EUR), best five", scores.head())
     show("FINAL tuning, seasonal forecast on the same windows", reference)
 
@@ -75,6 +87,7 @@ def simulate(earnings):
     program = DynamicProgram(model, days)
     rules = {
         "naive": naive(),
+        "fixed bar": fixed_bar(level_for(earnings[:"2024-12-31"]), len(days)),
         "1 deterministic": deterministic(seasonal_forecast(model, days)),
         "2 dynamic program": program.decide,
     }
@@ -95,23 +108,25 @@ def simulate(earnings):
                     "cycles unused": YEARLY_CYCLES - traded.sum(axis=1).mean(),
                 }
             )
-        gap = pd.Series(earned["2 dynamic program"] - earned["1 deterministic"])
-        gaps.append(
-            {
-                "case": case,
-                "mean gap 2 - 1": gap.mean(),
-                "sd": gap.std(),
-                "5%": gap.quantile(0.05),
-                "95%": gap.quantile(0.95),
-                "years where 2 wins": (gap > 0).mean(),
-            }
-        )
+        for other in ("1 deterministic", "fixed bar"):
+            gap = pd.Series(earned["2 dynamic program"] - earned[other])
+            gaps.append(
+                {
+                    "case": case,
+                    "2 minus": other,
+                    "mean gap": gap.mean(),
+                    "sd": gap.std(),
+                    "5%": gap.quantile(0.05),
+                    "95%": gap.quantile(0.95),
+                    "years where 2 wins": (gap > 0).mean(),
+                }
+            )
     table = pd.DataFrame(rows).set_index(["case", "strategy"])
-    gap_table = pd.DataFrame(gaps).set_index("case")
+    gap_table = pd.DataFrame(gaps).set_index(["case", "2 minus"])
     table.to_csv(RESULTS / "simulated_years.csv")
     gap_table.to_csv(RESULTS / "simulated_gap.csv")
     show(f"SIMULATED: average of {SIMULATED_YEARS} years", table)
-    show("SIMULATED: strategy 2 minus strategy 1 (EUR a year)", gap_table)
+    show("SIMULATED: strategy 2 minus another strategy (EUR a year)", gap_table)
 
 
 if __name__ == "__main__":

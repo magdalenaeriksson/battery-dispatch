@@ -19,5 +19,6 @@
     "max_leaf_nodes": 4,
     "min_samples_leaf": 5000,
     "max_iter": 200
-  }
+  },
+  "fixed_bar": 41.43399999999997
 }

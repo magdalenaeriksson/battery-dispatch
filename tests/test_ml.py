@@ -95,6 +95,6 @@ def test_scrambling_the_test_year_keeps_earlier_decisions(model, earnings):
     changed["2025-06-01":] *= 0.2
     a, b = (run_year(calibration, e, 2025)[:"2025-05-31"] for e in (earnings, changed))
     without_hindsight = [name for name in a if "foresight" not in name]
-    assert len(without_hindsight) == 4
+    assert len(without_hindsight) == 5
     assert (a[without_hindsight] == b[without_hindsight]).all(axis=None)
     assert (a["3 Perfect foresight"] != b["3 Perfect foresight"]).any()

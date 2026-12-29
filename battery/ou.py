@@ -63,6 +63,14 @@ class OUModel:
         fade = self.phi ** np.arange(1, len(future_days) + 1)
         return to_euros(self.season(future_days) + np.multiply.outer(deviation, fade), self.scale)
 
+    def average(self, days):
+        """Average earnings (EUR) expected on each day, knowing only its date.
+
+        Higher than the typical day, because the scale is skewed: the average of
+        sinh(m + sd * noise) is exp(sd^2 / 2) * sinh(m).
+        """
+        return np.exp(self.stationary_sd**2 / 2) * to_euros(self.season(days), self.scale)
+
     def simulate(self, days, n_paths, seed):
         """Simulated earnings (EUR), one row per path."""
         noise = np.random.default_rng(seed).standard_normal((n_paths, len(days)))

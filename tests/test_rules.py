@@ -6,6 +6,7 @@ import pytest
 from battery.strategies import (
     DynamicProgram,
     deterministic,
+    fixed_bar,
     naive,
     perfect_foresight,
     run,
@@ -20,6 +21,7 @@ def all_strategies(model, days, cycles):
     """Every strategy that must work without hindsight, as {name: decide}."""
     return {
         "naive": naive(),
+        "fixed bar": fixed_bar(45.0, len(days)),
         "deterministic": deterministic(seasonal_forecast(model, days)),
         "dynamic program": DynamicProgram(model, days, cycles).decide,
     }

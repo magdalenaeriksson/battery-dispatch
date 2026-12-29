@@ -7,7 +7,14 @@ import numpy as np
 
 from battery.cycle import daily_earnings
 from battery.data import CALIBRATION_END, TEST_END, flag_days, load_prices
-from battery.evaluate import FORESIGHT, calibrate, forecast_errors, run_year, summarise
+from battery.evaluate import (
+    FORESIGHT,
+    calibrate,
+    forecast_errors,
+    level_check,
+    run_year,
+    summarise,
+)
 from battery.ou import OUModel
 from calibrate import show
 
@@ -23,10 +30,13 @@ def main():
         earnings, CALIBRATION_END, model=OUModel.from_dict(frozen["model"]), settings=frozen["boosting"]
     )
 
+    assert calibration.bar == frozen["fixed_bar"]
+
     traded = run_year(calibration, earnings, YEAR)
     result = summarise(earnings, traded)
     assert (result["earnings"] <= result["earnings"][FORESIGHT] + 1e-6).all()
     errors = forecast_errors(calibration, earnings, YEAR)
+    level, facts = level_check(calibration.model, earnings, YEAR)
 
     flags = flag_days(prices)
     flags = flags[flags["day"].dt.year == YEAR]
@@ -40,8 +50,12 @@ def main():
     result.to_csv(RESULTS / "test_2025.csv")
     errors.to_csv(RESULTS / "test_2025_forecast_errors.csv")
     without_flagged.to_csv(RESULTS / "test_2025_flagged_days_blocked.csv")
+    level.to_csv(RESULTS / "test_2025_level.csv")
+    facts.to_csv(RESULTS / "test_2025_level_facts.csv", header=["value"])
     show("TEST: calibrated on 2023-2024, run on 2025", result)
     show("Forecast errors by days ahead (EUR)", errors)
+    show("Daily earnings against the model (EUR)", level)
+    show("The year as a whole", facts)
     show("Flagged stretches in 2025", flags)
     show("Same test with flagged days blocked", without_flagged)
 

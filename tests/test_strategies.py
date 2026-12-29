@@ -1,7 +1,16 @@
 import numpy as np
+import pandas as pd
 import pytest
 
-from battery.strategies import deterministic, naive, run, seasonal_forecast, total
+from battery.strategies import (
+    deterministic,
+    fixed_bar,
+    level_for,
+    naive,
+    run,
+    seasonal_forecast,
+    total,
+)
 
 
 def test_naive_uses_the_first_positive_days():
@@ -22,3 +31,18 @@ def test_limit_is_respected(model, year):
     traded = run(deterministic(seasonal_forecast(model, year)), earnings, cycles=100)
     assert (traded.sum(axis=1) <= 100).all()
     assert (earnings[traded] > 0).all()
+
+
+def test_fixed_bar_waits_until_cycles_cover_the_days_left():
+    earnings = [[60.0, 20.0, 45.0, 10.0, -5.0, 30.0]]
+    traded = run(fixed_bar(45.0, 6), earnings, cycles=4)
+    # 20 and 10 are below the bar and there are fewer cycles than days left. On the last
+    # two days the 2 cycles left cover both, so 30 is traded although it is below the bar.
+    assert traded.tolist() == [[True, False, True, False, False, True]]
+
+
+def test_level_gives_the_right_number_of_cycles_a_year():
+    days = pd.date_range("2023-01-01", "2024-12-31")
+    earnings = pd.Series(np.random.default_rng(1).normal(80, 40, len(days)), index=days)
+    earnings.iloc[600] = np.nan
+    assert (earnings >= level_for(earnings, 250)).sum() == 500
