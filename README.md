@@ -23,7 +23,25 @@ Strategies 1 and 2 below estimate what later days will earn with a statistical m
 - **Seasonal value:** what is typical for the date, given the time of year and whether it is a weekday, a Saturday or a Sunday.
 - **Deviation:** how far the day is above or below its seasonal value. On average, 44% of today's deviation remains tomorrow and 19% the day after, while each day adds a new random shock. This is known as an Ornstein-Uhlenbeck process.
 
-For day $t$ with earnings $E_t$, seasonal value $m_t$ and deviation $x_t$:
+The formulas in this README use these symbols:
+
+| Symbol | Meaning |
+|---|---|
+| $t$ | Today: the day being decided on. Tomorrow is $t+1$. |
+| $u$ | Any later day. |
+| $T$ | The last day of the year, 31 December. |
+| $n$ | Number of cycles left before today's decision. |
+| $E_t$ | Earnings: what one cycle earns on day $t$, in EUR. |
+| $\hat{E}_u$ | Forecast, made today, of the earnings on the later day $u$. The hat marks a forecast. |
+| $\theta_t$ | Theta, the threshold: the lowest earnings at which a strategy trades on day $t$. |
+| $m_t$ | Seasonal value of day $t$. |
+| $x_t$ | Deviation of day $t$ from its seasonal value. |
+| $\varepsilon_t$ | Epsilon, the random shock on day $t$: a draw from the standard normal distribution (mean 0, standard deviation 1). |
+| $\varphi$ | Phi, the share of a deviation that remains one day later. Estimated at 0.44. |
+| $\sigma$ | Sigma, the size of a typical daily shock (its standard deviation). Estimated at 0.47. |
+| $s$ | Scale of the earnings, in EUR. Estimated at EUR 44. |
+
+The model consists of two equations. The first splits today's earnings into the two parts, and the second describes how the deviation changes from today to tomorrow:
 
 ```math
 \begin{aligned}
@@ -32,11 +50,11 @@ x_{t+1} &= \varphi \, x_t + \sigma \, \varepsilon_{t+1}
 \end{aligned}
 ```
 
-The estimated parameters are $s$ = EUR 44, $\varphi$ = 0.44 and $\sigma$ = 0.47. The shock $\varepsilon$ is a random draw from the standard normal distribution. The function asinh behaves like a logarithm for large values, so a few extreme days do not dominate the model. Unlike a logarithm, it also works for days with zero or negative earnings.
+The function asinh (inverse hyperbolic sine) behaves like a logarithm when earnings are much larger than $s$, so a few extreme days do not dominate the model. Unlike a logarithm, it also works for days with zero or negative earnings. Its inverse, sinh, converts back to euros: $E_t = s \cdot \sinh(m_t + x_t)$. The values $m_t$, $x_t$ and $\varepsilon_t$ are on the transformed (asinh) scale, not in euros.
 
 ## The strategies
 
-Four strategies are compared with each other and with two simple rules. They all trade on day $t$ if its earnings $E_t$ are positive and at least as high as a threshold $\theta_t$. They differ only in how they calculate the threshold. Below, $n$ is the number of cycles left.
+Four strategies are compared with each other and with two simple rules. They all trade on day $t$ if a cycle is left and the earnings $E_t$ are positive and at least as high as the threshold $\theta_t$. They differ only in how they calculate the threshold.
 
 | Strategy | Threshold |
 |---|---|
@@ -51,11 +69,13 @@ Four strategies are compared with each other and with two simple rules. They all
 
 ### Strategy 1: one forecast
 
-The price model with all future shocks set to zero gives one forecast for each later day $u$, up to 31 December, which is day $T$:
+The price model with all future shocks set to zero gives one forecast for each later day $u$:
 
 ```math
 \hat{E}_u = s \cdot \sinh \left( m_u + \varphi^{\,u-t} \, x_t \right), \qquad u = t+1, \dots, T
 ```
+
+Here $m_u$ is the seasonal value of day $u$, which is $u-t$ days ahead. The factor $\varphi^{u-t}$ is the share of today's deviation $x_t$ that is expected to remain by then.
 
 If these forecasts were exactly right, the best plan would be to use the $n$ cycles on the $n$ best remaining days. Today is one of them if it earns at least as much as the *n*-th best later day:
 
@@ -65,13 +85,15 @@ If these forecasts were exactly right, the best plan would be to use the $n$ cyc
 
 ### Strategy 2: all possible outcomes
 
-Instead of using one forecast, this strategy averages over everything that could happen. Let $W_t(n, x)$ be the expected earnings from all days after day $t$, if $n$ cycles are left and today's deviation is $x$. After 31 December there is nothing left to earn, so $W_T = 0$. From there, the calculation goes backwards one day at a time:
+Instead of using one forecast, this strategy averages over everything that could happen. Let $W_t(n, x)$ be the expected total earnings, in EUR, from all days after day $t$, if $n$ cycles are left for those days and today's deviation is $x$. After 31 December there is nothing left to earn, so $W_T = 0$. From there, the calculation goes backwards one day at a time:
 
 ```math
 W_t(n, x) = \text{average over } \varepsilon \text{ of } \ \max \Big( \underbrace{W_{t+1}(n, x')}_{\text{wait}}, \ \underbrace{E_{t+1} + W_{t+1}(n-1, x')}_{\text{trade}} \Big)
 ```
 
-Here $x' = \varphi x + \sigma \varepsilon$ is tomorrow's deviation, which also determines tomorrow's earnings $E_{t+1}$. The threshold is what the later days are expected to lose if one cycle is used today:
+Here $\varepsilon$ is tomorrow's random shock, and $x' = \varphi x + \sigma \varepsilon$ is the deviation it leads to. Together with the seasonal value, $x'$ determines tomorrow's earnings $E_{t+1}$. The function max picks the better of the two options: wait and keep all $n$ cycles, or trade and have $n-1$ left.
+
+The threshold is what the later days are expected to lose if one cycle is used today:
 
 ```math
 \theta_t = W_t(n, x_t) - W_t(n-1, x_t)
@@ -86,10 +108,13 @@ Here $x' = \varphi x + \sigma \varepsilon$ is tomorrow's deviation, which also d
 The threshold is calculated as in strategy 1, but with a different forecast:
 
 ```math
-\hat{E}_u = s \cdot \sinh \big( g(z) \big), \qquad g(z) = g_0 + 0.05 \sum_{k=1}^{200} h_k(z)
+\hat{E}_u = s \cdot \sinh \big( g(z) \big), \qquad g(z) = g_0 + 0.05 \sum_{j=1}^{200} \text{tree}_j(z)
 ```
 
-The inputs $z$ are the time of year and weekday of day $u$, the number of days ahead, today's earnings, and the average earnings of the last 7 and 28 days. The starting value $g_0$ is the average of the training data. Each $h_k$ is a small decision tree with four possible outcomes, trained to correct the errors that remain after the trees before it.
+- $z$ stands for all the inputs: the time of year and weekday of day $u$, the number of days ahead, today's earnings, and the average earnings of the last 7 and 28 days.
+- $g(z)$ is the forecast before it is converted to euros. It replaces the sum of seasonal value and remaining deviation in strategy 1.
+- $g_0$ is the starting value: the average of the training data.
+- $\text{tree}_j(z)$ is the correction from decision tree number $j$, out of 200. Each tree has four possible outcomes and is trained on the errors that remain after the trees before it. Only 5% of each correction is used (the factor 0.05), so that no single tree has a large influence.
 
 ## Results
 
