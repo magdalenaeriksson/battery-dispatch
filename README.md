@@ -20,7 +20,7 @@ When the battery decides about a day, that day's earnings are already known. The
 
 Strategies 1 and 2 below estimate what later days will earn with a statistical model. It splits the earnings of a day into two parts:
 
-- **Seasonal value:** what is typical for the date, given the time of year and whether it is a weekday, a Saturday or a Sunday.
+- **Seasonal value:** what is typical for the date. It depends only on the day of the year and on whether it is a weekday, a Saturday or a Sunday.
 - **Deviation:** how far the day is above or below its seasonal value. On average, 44% of today's deviation remains tomorrow and 19% the day after, while each day adds a new random shock. This is known as an Ornstein-Uhlenbeck process.
 
 The formulas in this README use these symbols:
@@ -34,7 +34,7 @@ The formulas in this README use these symbols:
 | $E_t$ | Earnings: what one cycle earns on day $t$, in EUR. |
 | $\hat{E}_u$ | Forecast, made today, of the earnings on the later day $u$. The hat marks a forecast. |
 | $\theta_t$ | Theta, the threshold: the lowest earnings at which a strategy trades on day $t$. |
-| $m_t$ | Seasonal value of day $t$. |
+| $m_t$ | Seasonal value of day $t$ (formula below). |
 | $x_t$ | Deviation of day $t$ from its seasonal value. |
 | $\varepsilon_t$ | Epsilon, the random shock on day $t$: a draw from the standard normal distribution (mean 0, standard deviation 1). |
 | $\varphi$ | Phi, the share of a deviation that remains one day later. Estimated at 0.44. |
@@ -51,6 +51,30 @@ x_{t+1} &= \varphi \, x_t + \sigma \, \varepsilon_{t+1}
 ```
 
 The function asinh (inverse hyperbolic sine) behaves like a logarithm when earnings are much larger than $s$, so a few extreme days do not dominate the model. Unlike a logarithm, it also works for days with zero or negative earnings. Its inverse, sinh, converts back to euros: $E_t = s \cdot \sinh(m_t + x_t)$. The values $m_t$, $x_t$ and $\varepsilon_t$ are on the transformed (asinh) scale, not in euros.
+
+### The seasonal value
+
+"Seasonal" does not refer to the four seasons. The seasonal value is a smooth curve over the year that gives every date its own typical value and repeats every year. There are three curves: one for weekdays, one for Saturdays and one for Sundays. Converted to euros, they give for example:
+
+| Typical earnings (EUR) | 15 January | 15 April | 15 July | 15 October |
+|---|---:|---:|---:|---:|
+| Weekday | 54 | 46 | 61 | 71 |
+| Saturday | 27 | 78 | 150 | 64 |
+| Sunday | 43 | 115 | 243 | 103 |
+
+Each curve is a wave that goes up and down once a year:
+
+```math
+m_t = a_0 + a_1 \sin \omega_t + a_2 \cos \omega_t
++ \underbrace{b_0 + b_1 \sin \omega_t + b_2 \cos \omega_t}_{\text{added on Saturdays}}
++ \underbrace{c_0 + c_1 \sin \omega_t + c_2 \cos \omega_t}_{\text{added on Sundays}}
+```
+
+- $\omega_t = 2 \pi \cdot \text{day of year} / 365.25$ (omega) is the time of year written as an angle. It goes around a full circle once a year, which makes the curve repeat.
+- $a_0, a_1, a_2$ set the average height of the weekday curve, how much it goes up and down, and when it peaks.
+- $b_0, b_1, b_2$ and $c_0, c_1, c_2$ do the same for the extra amount on Saturdays and Sundays.
+
+These nine numbers are chosen so that the curves fit the daily earnings of 2023-2024 as closely as possible (least squares).
 
 ## The strategies
 
