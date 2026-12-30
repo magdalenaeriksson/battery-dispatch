@@ -3,7 +3,8 @@
 Terms used throughout the code
 ------------------------------
 cycle           One full charge (buy 2 MWh) followed by one full discharge (sell 1.7 MWh)
-                on the same local calendar day.
+                on the same local calendar day. The battery is assumed to be empty at the start
+                and end of every day, so no energy is stored overnight.
 earnings        What one cycle earns on a given day, in EUR: sales minus purchases. Can be
                 negative. Missing (NaN) if the day has no prices.
 today           The day being decided on. Its prices were published the day before, so its

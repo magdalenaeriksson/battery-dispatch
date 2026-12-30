@@ -12,7 +12,9 @@ The battery has a power of 1 MW and a capacity of 2 MWh, so it charges for two h
 
 It trades on the day-ahead market, where the prices for all hours of a day are published the day before. It buys in two cheap hours and sells in two expensive hours later the same day. For example, buying 1 MWh at EUR 10 and 1 MWh at EUR 20, then selling 1 MWh at EUR 100 and 0.7 MWh at EUR 90, earns 100 + 63 − 30 = EUR 133.
 
-So when the battery decides about a day, that day's earnings are already known. The earnings of later days are not, and that is what makes the decision difficult.
+**Assumption: the battery is empty at the start and end of each day.** Every cycle is completed within one calendar day, and no energy is stored overnight. What a day can earn therefore does not depend on what the battery did the day before.
+
+When the battery decides about a day, that day's earnings are already known. The earnings of later days are not, and that is what makes the decision difficult.
 
 ## The price model
 
@@ -21,33 +23,73 @@ Strategies 1 and 2 below estimate what later days will earn with a statistical m
 - **Seasonal value:** what is typical for the date, given the time of year and whether it is a weekday, a Saturday or a Sunday.
 - **Deviation:** how far the day is above or below its seasonal value. On average, 44% of today's deviation remains tomorrow and 19% the day after, while each day adds a new random shock. This is known as an Ornstein-Uhlenbeck process.
 
-For day *t* with earnings *E(t)*, seasonal value *m(t)* and deviation *x(t)*:
+For day $t$ with earnings $E_t$, seasonal value $m_t$ and deviation $x_t$:
 
-```
-asinh( E(t) / s ) = m(t) + x(t)             s = EUR 44
-x(t+1)            = φ · x(t) + σ · ε(t)     φ = 0.44, σ = 0.47, ε = standard normal noise
+```math
+\begin{aligned}
+\text{asinh}(E_t / s) &= m_t + x_t \\
+x_{t+1} &= \varphi \, x_t + \sigma \, \varepsilon_{t+1}
+\end{aligned}
 ```
 
-The function asinh behaves like a logarithm for large values, so a few extreme days do not dominate the model. Unlike a logarithm, it also works for days with zero or negative earnings.
+The estimated parameters are $s$ = EUR 44, $\varphi$ = 0.44 and $\sigma$ = 0.47. The shock $\varepsilon$ is a random draw from the standard normal distribution. The function asinh behaves like a logarithm for large values, so a few extreme days do not dominate the model. Unlike a logarithm, it also works for days with zero or negative earnings.
 
 ## The strategies
 
-Four strategies are compared with each other and with two simple rules. All except perfect foresight decide one day at a time, using only prices already published. They never trade at a loss, and once there is a cycle for every remaining day, they trade on every profitable day.
+Four strategies are compared with each other and with two simple rules. They all trade on day $t$ if its earnings $E_t$ are positive and at least as high as a threshold $\theta_t$. They differ only in how they calculate the threshold. Below, $n$ is the number of cycles left.
 
-**Planning horizon.** When a strategy decides about a day, actual prices are known up to and including that day. Strategies 1, 2 and 4 also estimate the earnings of every later day up to 31 December, when unused cycles expire. The battery starts and ends each day empty, so no energy is carried over to the next day.
-
-| Strategy | When does it trade? |
+| Strategy | Threshold |
 |---|---|
-| Naive (simple rule) | On every profitable day, until the cycles are used up. |
-| Fixed threshold (simple rule) | When the day earns at least a certain amount, the same all year. The amount is the one that would have given 250 cycles a year in the past: EUR 41 for the 2025 test. |
-| 1. Deterministic, seasonal | Forecasts all later days with the price model. With *n* cycles left, it trades if fewer than *n* later days are forecast to earn more than today. "Deterministic" means that it treats the forecast as certain. |
-| 2. Stochastic dynamic program | Same price model, but it allows for later days turning out better or worse than forecast. It calculates the expected earnings from all later days with *n* cycles and with *n* − 1. The difference is the threshold. |
-| 3. Perfect foresight | On the 250 best days, chosen afterwards. Impossible in practice, but it shows the theoretical maximum. |
-| 4. Deterministic, boosting | Same rule as strategy 1, but the forecast comes from gradient boosting, a machine learning method that combines many small decision trees. |
+| Naive (simple rule) | Zero. It trades on every profitable day until the cycles are used up. |
+| Fixed threshold (simple rule) | The same all year: the value that would have given 250 cycles a year in the past. EUR 41 for the 2025 test. |
+| 1. Deterministic, seasonal | The *n*-th highest forecast among all later days. "Deterministic" means that the forecast is treated as certain. |
+| 2. Stochastic dynamic program | What one more cycle is expected to earn later, given that later days may turn out better or worse than forecast. |
+| 3. Perfect foresight | The 250th-highest earnings of the year. This is known only afterwards, so it is impossible in practice, but it shows the theoretical maximum. |
+| 4. Deterministic, boosting | As strategy 1, but the forecast comes from gradient boosting, a machine learning method that combines many small decision trees. |
+
+**Planning horizon.** When a strategy decides about a day, actual prices are known up to and including that day. Strategies 1, 2 and 4 also estimate the earnings of every later day up to 31 December, when unused cycles expire. Once there is a cycle for every remaining day, saving cycles has no value and the threshold is zero.
+
+### Strategy 1: one forecast
+
+The price model with all future shocks set to zero gives one forecast for each later day $u$, up to 31 December, which is day $T$:
+
+```math
+\hat{E}_u = s \cdot \sinh \left( m_u + \varphi^{\,u-t} \, x_t \right), \qquad u = t+1, \dots, T
+```
+
+If these forecasts were exactly right, the best plan would be to use the $n$ cycles on the $n$ best remaining days. Today is one of them if it earns at least as much as the *n*-th best later day:
+
+```math
+\theta_t = n\text{-th highest of } \ \hat{E}_{t+1}, \dots, \hat{E}_T
+```
+
+### Strategy 2: all possible outcomes
+
+Instead of using one forecast, this strategy averages over everything that could happen. Let $W_t(n, x)$ be the expected earnings from all days after day $t$, if $n$ cycles are left and today's deviation is $x$. After 31 December there is nothing left to earn, so $W_T = 0$. From there, the calculation goes backwards one day at a time:
+
+```math
+W_t(n, x) = \text{average over } \varepsilon \text{ of } \ \max \Big( \underbrace{W_{t+1}(n, x')}_{\text{wait}}, \ \underbrace{E_{t+1} + W_{t+1}(n-1, x')}_{\text{trade}} \Big)
+```
+
+Here $x' = \varphi x + \sigma \varepsilon$ is tomorrow's deviation, which also determines tomorrow's earnings $E_{t+1}$. The threshold is what the later days are expected to lose if one cycle is used today:
+
+```math
+\theta_t = W_t(n, x_t) - W_t(n-1, x_t)
+```
 
 ![Threshold of strategy 2 over the year, for three different numbers of cycles left](figures/threshold.png)
 
 *The threshold of strategy 2 in three situations. "On schedule" means that the 250 cycles are used evenly over the year, so that 125 are left at mid-year. With 20 more than that, there is a cycle for every remaining day from the end of October, so saving cycles has no value and the threshold is zero. The last two weeks of December are not shown, because with so few days left one cycle more or less changes the threshold a lot.*
+
+### Strategy 4: a forecast from machine learning
+
+The threshold is calculated as in strategy 1, but with a different forecast:
+
+```math
+\hat{E}_u = s \cdot \sinh \big( g(z) \big), \qquad g(z) = g_0 + 0.05 \sum_{k=1}^{200} h_k(z)
+```
+
+The inputs $z$ are the time of year and weekday of day $u$, the number of days ahead, today's earnings, and the average earnings of the last 7 and 28 days. The starting value $g_0$ is the average of the training data. Each $h_k$ is a small decision tree with four possible outcomes, trained to correct the errors that remain after the trees before it.
 
 ## Results
 
@@ -68,7 +110,7 @@ Four strategies are compared with each other and with two simple rules. All exce
 
 - **Saving cycles for better days pays off.** Strategies 1, 2 and 4 earned about EUR 3,000 more than the naive rule in 2025, and 6,400 to 6,900 more in 2024.
 - **Accounting for uncertainty made little difference in 2025.** Strategy 2 earned only EUR 47 more than strategy 1. To see how much this gap varies by chance, both were also run on 1,000 years simulated with the price model. When earnings are as the model expects, strategy 2 earns EUR 477 more on average. When they are 25% higher, strategy 1 earns EUR 134 more on average, but the gap varies by several hundred euros between years. One real year cannot show which is better.
-- **A more accurate forecast did not earn more.** The mean absolute error of the forecasts in 2025 was EUR 57.4 for strategy 4 and 56.6 for strategy 1. Still, strategy 4 earned EUR 203 more. Decisions depend only on how many later days are forecast to beat today, not on the exact amounts.
+- **A more accurate forecast did not earn more.** The mean absolute error (MAE) is how far forecasts are from the actual earnings on average, whether too high or too low. In 2025 it was EUR 57.4 for strategy 4 and 56.6 for strategy 1. Still, strategy 4 earned EUR 203 more. Decisions depend only on how many later days are forecast to beat today, not on the exact amounts.
 - **A fixed threshold is simple and works well, but it cannot adapt.** In 2025, 272 days reached the threshold of EUR 41, but there were only 250 cycles.
 
 ## Limitations

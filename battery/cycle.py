@@ -3,6 +3,9 @@
 The battery has a power of 1 MW and a capacity of 2 MWh, so it needs two hours to charge
 and two hours to discharge. The 15% energy loss is taken when discharging: 2 MWh are
 bought but only 1.7 MWh are sold.
+
+Assumption: the battery is empty at the start and end of every day. No energy is stored
+overnight, so what a day can earn does not depend on what was done the day before.
 """
 
 import numpy as np
