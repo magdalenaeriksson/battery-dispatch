@@ -1,11 +1,13 @@
-"""Everything that happens before the test year is opened. Never loads 2025 prices.
+"""Everything that is done before the 2025 test. Never loads 2025 prices.
 
-    python calibrate.py            all three parts
-    python calibrate.py trial      calibrate on 2023, run every strategy on 2024
-    python calibrate.py final      calibrate on 2023-2024 and freeze the choices
-    python calibrate.py simulate   strategies 1, 2 and the reference lines on simulated years
+    python calibrate.py            all three parts below
+    python calibrate.py trial      trial run: calibrate on 2023, run every strategy on 2024
+    python calibrate.py final      calibrate on 2023-2024 and save the parameters for the test
+    python calibrate.py simulate   run strategies 1 and 2, the naive rule and the fixed
+                                   threshold on 1,000 simulated years
 
-The parts do not depend on each other, so they can run at the same time.
+The parts do not depend on each other, so they can run at the same time. The results are
+written to results/.
 """
 
 import json
@@ -22,34 +24,39 @@ from battery.strategies import (
     YEARLY_CYCLES,
     DynamicProgram,
     deterministic,
-    fixed_bar,
-    level_for,
+    fixed_threshold,
     naive,
     perfect_foresight,
     run,
     seasonal_forecast,
+    threshold_for_cycles,
     total,
 )
 
 RESULTS = Path(__file__).parent / "results"
+# Dates used to choose the boosting settings: train before each date, score after it.
 TRIAL_WINDOWS = ["2023-07-01", "2023-10-01"]
 FINAL_WINDOWS = ["2024-01-01", "2024-04-01", "2024-07-01", "2024-10-01"]
 SIMULATED_YEARS = 1000
+# All simulated earnings are multiplied by this factor, to see what happens when a year is
+# better or worse than the price model expects.
 SHIFTS = {"as the model expects": 1.0, "25% higher": 1.25, "25% lower": 0.75}
 
 
 def show(title, table):
+    """Print a table with a title."""
     print(f"\n{title}\n{table.to_string(float_format=lambda v: f'{v:,.3f}')}")
 
 
 def trial(earnings):
+    """Rehearse the whole method on known data: calibrate on 2023, run on 2024."""
     calibration, (scores, reference) = calibrate(earnings, "2023-12-31", TRIAL_WINDOWS)
     result = summarise(earnings, run_year(calibration, earnings, 2024))
     errors = forecast_errors(calibration, earnings, 2024)
     result.to_csv(RESULTS / "trial_2024.csv")
     errors.to_csv(RESULTS / "trial_2024_forecast_errors.csv")
     print("\nTRIAL model:", calibration.model, "\nboosting settings:", calibration.settings)
-    print("fixed bar:", calibration.bar)
+    print("fixed threshold (EUR):", calibration.threshold)
     show("TRIAL tuning, MAE (EUR), best five", scores.head())
     show("TRIAL tuning, seasonal forecast on the same windows", reference)
     show("TRIAL: calibrated on 2023, run on 2024", result)
@@ -61,25 +68,28 @@ def trial(earnings):
 
 
 def final(earnings):
+    """Calibrate on 2023-2024 and save the parameters that backtest.py will use unchanged."""
     calibration, (scores, reference) = calibrate(earnings, "2024-12-31", FINAL_WINDOWS)
     frozen = {
         "model": calibration.model.to_dict(),
         "boosting": calibration.settings,
-        "fixed_bar": calibration.bar,
+        "fixed_threshold": calibration.threshold,
     }
     (RESULTS / "params.json").write_text(json.dumps(frozen, indent=2) + "\n")
     scores.to_csv(RESULTS / "tuning.csv")
     print("\nFINAL model:", calibration.model, "\nboosting settings:", calibration.settings)
-    print("fixed bar:", calibration.bar)
+    print("fixed threshold (EUR):", calibration.threshold)
     show("FINAL tuning, MAE (EUR), best five", scores.head())
     show("FINAL tuning, seasonal forecast on the same windows", reference)
 
 
 def simulate(earnings):
-    """Years drawn from the fitted model, also with all earnings shifted by 25%.
+    """How much do the strategies differ, and how much does that vary from year to year?
 
-    The strategies keep the original parameters and are not told about the shift.
-    Every case uses the same random draws.
+    One real year cannot answer this, so the strategies are run on many years drawn at
+    random from the price model. This is repeated with all earnings 25% higher and 25% lower,
+    while the strategies still assume the original model. All three cases use the same
+    random draws, so they differ only in the size of the earnings.
     """
     model = fit(earnings[:"2024-12-31"])
     days = pd.date_range("2025-01-01", "2025-12-31")
@@ -87,7 +97,9 @@ def simulate(earnings):
     program = DynamicProgram(model, days)
     rules = {
         "naive": naive(),
-        "fixed bar": fixed_bar(level_for(earnings[:"2024-12-31"]), len(days)),
+        "fixed threshold": fixed_threshold(
+            threshold_for_cycles(earnings[:"2024-12-31"]), len(days)
+        ),
         "1 deterministic": deterministic(seasonal_forecast(model, days)),
         "2 dynamic program": program.decide,
     }
@@ -108,7 +120,7 @@ def simulate(earnings):
                     "cycles unused": YEARLY_CYCLES - traded.sum(axis=1).mean(),
                 }
             )
-        for other in ("1 deterministic", "fixed bar"):
+        for other in ("1 deterministic", "fixed threshold"):
             gap = pd.Series(earned["2 dynamic program"] - earned[other])
             gaps.append(
                 {

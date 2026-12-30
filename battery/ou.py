@@ -1,10 +1,18 @@
-"""Seasonal OU model of what one cycle earns each day.
+"""Price model: how the earnings of one cycle vary over the year and from day to day.
 
-    asinh(earnings / scale) = season(day) + deviation
+    asinh(earnings / scale) = seasonal value of the day + deviation
     deviation tomorrow      = phi * deviation today + sigma * noise
 
-phi = exp(-speed) is the daily version of the OU mean-reversion speed, and sigma
-is the size of one day's shock.
+First line. asinh(x) = log(x + sqrt(x^2 + 1)) behaves like a logarithm when x is large, so
+a few extreme days do not dominate the fit. Unlike a logarithm, it also accepts zero and
+negative earnings. The scale (EUR) sets roughly where the logarithmic behaviour begins.
+Values on this scale are called "transformed" below.
+
+Second line. The deviation follows an Ornstein-Uhlenbeck (OU) process: it is pulled back
+towards zero while new random shocks arrive. In daily steps, phi is the share of today's
+deviation that remains tomorrow, sigma is the standard deviation of one day's shock, and
+noise is an independent standard normal draw. In the usual continuous-time notation,
+phi = exp(-mean-reversion speed).
 """
 
 from dataclasses import asdict, dataclass
@@ -15,16 +23,26 @@ from scipy.optimize import minimize_scalar
 
 
 def to_model(earnings, scale):
+    """Transform earnings in EUR: asinh(earnings / scale)."""
     return np.arcsinh(np.asarray(earnings, dtype=float) / scale)
 
 
 def to_euros(value, scale):
-    """Inverse of to_model. Applied to a forecast mean it gives the typical (median) day."""
+    """Inverse of to_model: from a transformed value back to EUR.
+
+    Converting the forecast mean of the transformed value gives the median of the earnings,
+    not their mean. The median is called the "typical" day in this code.
+    """
     return scale * np.sinh(value)
 
 
 def season_matrix(days):
-    """One yearly wave, plus Saturday and Sunday effects that vary over the year."""
+    """Explanatory variables of the seasonal value: one row per day, nine columns.
+
+    Three columns describe a yearly wave: a constant, a sine and a cosine. They are repeated
+    for Saturdays and for Sundays (zero on other days), so that the difference between
+    weekends and weekdays can itself change over the year.
+    """
     days = pd.DatetimeIndex(days)
     angle = 2 * np.pi * days.day_of_year.to_numpy() / 365.25
     wave = np.column_stack([np.ones(len(days)), np.sin(angle), np.cos(angle)])
@@ -35,44 +53,52 @@ def season_matrix(days):
 
 @dataclass(frozen=True)
 class OUModel:
+    """The price model with its parameters. See the top of this file for the equations."""
+
     scale: float
     season_weights: tuple
     phi: float
     sigma: float
 
     def season(self, days):
+        """Seasonal value of each day (transformed)."""
         return season_matrix(days) @ np.array(self.season_weights)
 
     @property
     def stationary_sd(self):
+        """Standard deviation of the deviation on a day about which nothing else is known."""
         return self.sigma / np.sqrt(1 - self.phi**2)
 
     @property
     def half_life_days(self):
+        """Number of days after which half of a deviation is expected to remain."""
         return np.log(0.5) / np.log(self.phi)
 
     def deviation(self, earnings, day):
-        """How far one day's earnings are from season, on the model scale."""
+        """How far one day's earnings are from the seasonal value (transformed)."""
         return to_model(earnings, self.scale) - self.season([day])[0]
 
     def forecast(self, deviation, future_days):
-        """Typical earnings (EUR) on the days that follow today.
+        """Median earnings (EUR) forecast for the days that follow today.
 
-        deviation is today's, for one path or for an array of paths (one row each).
+        The forecast is the seasonal value plus what is expected to remain of today's
+        deviation: phi of it after one day, phi^2 after two days, and so on.
+        deviation is a single number, or an array with one value per path.
         """
         fade = self.phi ** np.arange(1, len(future_days) + 1)
         return to_euros(self.season(future_days) + np.multiply.outer(deviation, fade), self.scale)
 
     def average(self, days):
-        """Average earnings (EUR) expected on each day, knowing only its date.
+        """Mean earnings (EUR) expected on each day when only its date is known.
 
-        Higher than the typical day, because the scale is skewed: the average of
+        The mean is higher than the median, because very good days lie further above the
+        median than bad days lie below it. For normal noise, the mean of
         sinh(m + sd * noise) is exp(sd^2 / 2) * sinh(m).
         """
         return np.exp(self.stationary_sd**2 / 2) * to_euros(self.season(days), self.scale)
 
     def simulate(self, days, n_paths, seed):
-        """Simulated earnings (EUR), one row per path."""
+        """Draw random years of daily earnings (EUR) from the model, one row per path."""
         noise = np.random.default_rng(seed).standard_normal((n_paths, len(days)))
         deviation = np.empty_like(noise)
         deviation[:, 0] = self.stationary_sd * noise[:, 0]
@@ -85,14 +111,17 @@ class OUModel:
 
     @classmethod
     def from_dict(cls, values):
+        """Rebuild a model from the output of to_dict."""
         return cls(**{**values, "season_weights": tuple(values["season_weights"])})
 
 
 def log_density(earnings, mean, sd, scale):
-    """Log density of earnings in EUR when asinh(earnings / scale) is normal.
+    """Log probability density of earnings in EUR, if asinh(earnings / scale) is normal.
 
-    The last term is the Jacobian of the transform. Without it the density would be
-    per unit of transformed earnings, and different scales could not be compared.
+    mean and sd describe the transformed value. The second term, the Jacobian, is the log
+    derivative of asinh(earnings / scale). It turns a density per transformed unit into a
+    density per EUR. This is needed to compare scales: a larger scale squeezes the
+    transformed values together, which alone would make them look more likely.
     """
     normal = -0.5 * np.log(2 * np.pi * sd**2) - 0.5 * ((to_model(earnings, scale) - mean) / sd) ** 2
     jacobian = -0.5 * np.log(np.asarray(earnings) ** 2 + scale**2)
@@ -100,25 +129,32 @@ def log_density(earnings, mean, sd, scale):
 
 
 def fit_given_scale(earnings, scale):
-    """Season by least squares, then phi and sigma by maximum likelihood.
+    """Estimate all other parameters for a given scale.
 
-    Returns the model and its log-likelihood in EUR. Missing days are skipped: the
-    next observed day then sits two or more steps after the last one.
+    First the seasonal weights by least squares, then phi and sigma by maximum likelihood on
+    the deviations that remain. Returns the model and the log-likelihood of the earnings in
+    EUR. Missing days are skipped, so two observations can be more than one day apart.
     """
     observed = earnings.dropna()
     season = season_matrix(observed.index)
     value = to_model(observed, scale)
     weights = np.linalg.lstsq(season, value, rcond=None)[0]
     deviation = value - season @ weights
+    # Days between an observation and the one before it: 1, or more after a missing day.
     gap = np.diff(observed.index.to_numpy()).astype("timedelta64[D]").astype(int)
 
     def predict(phi):
-        """Mean of each day given the one before, and its variance relative to sigma^2."""
+        """Mean and variance of each deviation, given the observation before it.
+
+        The variance is in units of sigma^2. The first day has no day before it, so it gets
+        the long-run mean (zero) and the long-run variance.
+        """
         mean = np.concatenate([[0.0], phi**gap * deviation[:-1]])
         variance = np.concatenate([[1.0], 1 - phi ** (2.0 * gap)]) / (1 - phi**2)
         return mean, variance
 
     def solve(phi):
+        """The best sigma for this phi (it has a closed form), and the log-likelihood."""
         mean, variance = predict(phi)
         sigma = np.sqrt(np.mean((deviation - mean) ** 2 / variance))
         densities = log_density(
@@ -133,7 +169,7 @@ def fit_given_scale(earnings, scale):
 
 
 def fit(earnings):
-    """Fit all parameters. The scale is the one with the highest likelihood in EUR."""
+    """Estimate all parameters. Among scales from EUR 3 to 300, the most likely one is used."""
     best = minimize_scalar(
         lambda log_scale: -fit_given_scale(earnings, np.exp(log_scale))[1],
         bounds=(np.log(3), np.log(300)),

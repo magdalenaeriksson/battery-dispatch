@@ -1,3 +1,5 @@
+"""Loading prices, days with 23 and 25 hours, and flags for suspicious stretches."""
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -46,6 +48,7 @@ def test_known_gaps_are_flagged_and_clock_changes_are_not(prices):
 
 
 def test_planted_interpolation_is_flagged():
+    # Replace 7 hours by a straight line, as if a gap had been filled by interpolation.
     prices = make_prices("2023-03-20", "2023-04-02")
     assert flag_days(prices).empty
     prices.loc[30:36, "price"] = np.linspace(50, 91, 7).round(2)

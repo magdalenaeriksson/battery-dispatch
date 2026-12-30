@@ -1,3 +1,5 @@
+"""Comparing a year's average earnings with what the price model expected."""
+
 import pandas as pd
 import pytest
 

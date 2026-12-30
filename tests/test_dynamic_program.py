@@ -1,3 +1,5 @@
+"""Strategy 2, the stochastic dynamic program."""
+
 from dataclasses import replace
 
 import numpy as np
@@ -13,6 +15,7 @@ def program(model, year):
 
 
 def path_without_noise(model, days, start):
+    """A year in which the first day's deviation fades and no new shocks arrive."""
     deviation = start * model.phi ** np.arange(len(days))
     return to_euros(model.season(days) + deviation, model.scale)[None, :]
 
@@ -20,6 +23,8 @@ def path_without_noise(model, days, start):
 @pytest.mark.parametrize("cycles", [50, 150, 250])
 @pytest.mark.parametrize("start", [0.0, 0.7, -0.7])
 def test_equals_strategy_1_without_uncertainty(model, year, cycles, start):
+    # Strategy 2 differs from strategy 1 only in how it treats uncertainty. If there is
+    # none (sigma = 0), both must earn the same.
     certain = replace(model, sigma=0.0)
     earnings = path_without_noise(certain, year, start)
     one = run(deterministic(seasonal_forecast(certain, year)), earnings, cycles)
@@ -27,7 +32,9 @@ def test_equals_strategy_1_without_uncertainty(model, year, cycles, start):
     assert total(earnings, two) == pytest.approx(total(earnings, one), rel=1e-6)
 
 
-def test_promised_value_is_what_the_policy_earns(model, year, program):
+def test_expected_value_is_what_the_strategy_earns(model, year, program):
+    # On 1 January the program states what it expects to earn over the year. The average
+    # over many simulated years must agree, within three standard errors.
     earnings = model.simulate(year, 4000, seed=5)
     earned = total(earnings, run(program.decide, earnings))
     first = earnings[:, 0]
@@ -35,9 +42,9 @@ def test_promised_value_is_what_the_policy_earns(model, year, program):
     left = np.full(len(first), 250)
     keep = program.value_later(0, left, deviation)
     use = first + program.value_later(0, left - 1, deviation)
-    promised = np.where(first > 0, np.maximum(keep, use), keep)
+    expected = np.where(first > 0, np.maximum(keep, use), keep)
     error = earned.std() / np.sqrt(len(earned))
-    assert abs(earned.mean() - promised.mean()) < 3 * error
+    assert abs(earned.mean() - expected.mean()) < 3 * error
 
 
 def test_beats_strategy_1_on_average(model, year, program):
@@ -49,7 +56,7 @@ def test_beats_strategy_1_on_average(model, year, program):
 
 
 def test_a_cycle_costs_less_when_more_are_left(program):
-    cost = [program.cost_of_a_cycle(100, n, 0.0) for n in range(1, 251)]
+    cost = [program.opportunity_cost(100, n, 0.0) for n in range(1, 251)]
     assert (np.diff(cost) <= 1e-9).all()
     assert cost[-1] >= 0
 

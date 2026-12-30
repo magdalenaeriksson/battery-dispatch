@@ -1,6 +1,6 @@
 ,earnings,share of foresight,cycles used,last cycle
 Naive: first positive days,33565.583,0.9011959748907777,250,11 Sep
-Fixed bar,36077.21000000001,0.968630172081007,250,25 Oct
+Fixed threshold,36077.21000000001,0.968630172081007,250,25 Oct
 "1 Deterministic, seasonal",36540.161,0.9810598557177147,250,31 Dec
 2 Stochastic dynamic program,36586.682,0.9823088892276612,250,31 Dec
 "4 Deterministic, boosting",36742.93,0.9865039621595014,250,31 Dec

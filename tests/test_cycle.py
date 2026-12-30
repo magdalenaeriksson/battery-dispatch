@@ -1,3 +1,5 @@
+"""Earnings of one cycle, checked against slower or hand-made calculations."""
+
 from itertools import combinations
 
 import numpy as np
@@ -30,10 +32,12 @@ def test_simple_day_by_hand():
 
 
 def test_flat_prices_lose_the_efficiency():
+    # Buy 2 MWh for 200, sell 1.7 MWh for 170.
     assert cycle_earnings([100.0] * 24) == pytest.approx(-30)
 
 
 def test_cannot_discharge_before_charging():
+    # Prices only fall, so a cycle loses money. Selling first and buying later would not.
     assert cycle_earnings(np.linspace(100, 0, 24)) < 0
 
 

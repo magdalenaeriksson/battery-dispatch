@@ -1,4 +1,4 @@
-day,earnings,Naive: first positive days,Fixed bar,"1 Deterministic, seasonal",2 Stochastic dynamic program,"4 Deterministic, boosting",3 Perfect foresight
+day,earnings,Naive: first positive days,Fixed threshold,"1 Deterministic, seasonal",2 Stochastic dynamic program,"4 Deterministic, boosting",3 Perfect foresight
 2025-01-01,61.45,1,1,1,1,1,1
 2025-01-02,31.962999999999994,1,0,0,0,0,0
 2025-01-03,38.67299999999997,1,0,0,0,0,0

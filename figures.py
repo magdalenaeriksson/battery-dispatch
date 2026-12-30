@@ -1,4 +1,4 @@
-"""The two README figures, drawn from results/ only. Does not load any prices."""
+"""Draw the two figures in the README from the files in results/. Loads no prices."""
 
 import json
 from pathlib import Path
@@ -45,6 +45,7 @@ plt.rcParams.update(
 
 
 def new_figure(title, subtitle, days):
+    """An empty chart with months on the horizontal axis and room for names on the right."""
     fig, ax = plt.subplots(figsize=(8, 4.6), dpi=200)
     fig.subplots_adjust(left=0.08, right=0.72, top=0.83, bottom=0.08)
     fig.text(0.02, 0.945, title, fontsize=12.5, fontweight="bold")
@@ -58,63 +59,71 @@ def new_figure(title, subtitle, days):
 
 
 def name_line(ax, y, text, **line):
-    """Name a line to the right of the plot, next to a short piece of that line."""
+    """Write a line's name to the right of the plot, next to a short sample of the line."""
     ax.plot([1.02, 1.06], [y, y], transform=ax.get_yaxis_transform(), clip_on=False, **line)
     ax.text(1.075, y, text, transform=ax.get_yaxis_transform(), va="center")
 
 
-def least_to_trade(program, i, cycles_left):
-    """The earnings at which strategy 2 switches from waiting to trading on day i."""
+def trading_threshold(program, i, cycles_left):
+    """The lowest earnings (EUR) at which strategy 2 trades on day i.
+
+    High earnings today also raise the forecast for the next days, and with it the
+    opportunity cost of a cycle. So the threshold is the point where today's earnings first
+    reach the opportunity cost that belongs to those same earnings.
+    """
     today = to_euros(program.model.season([program.days[i]])[0] + program.grid, program.model.scale)
     cost = program.later[i, cycles_left] - program.later[i, cycles_left - 1]
     trade = np.flatnonzero((today >= cost) & (today > 0))[0]
     if trade == 0 or today[trade - 1] <= 0:
         return max(cost[trade], 0.0)
-    # Cross point of the two lines between the last grid point that waits and the next.
+    # The switch lies between two grid points: interpolate linearly to find where
+    # earnings minus opportunity cost is zero.
     before, after = (today - cost)[trade - 1], (today - cost)[trade]
     share = -before / (after - before)
     return today[trade - 1] + share * (today[trade] - today[trade - 1])
 
 
-def draw_bar():
-    """Figure 1: what a day must earn, for different numbers of cycles left."""
+def draw_threshold():
+    """Figure 1: the threshold of strategy 2 over the year, for three numbers of cycles left."""
     frozen = json.loads((ROOT / "results" / "params.json").read_text())
     days = pd.date_range("2025-01-01", "2025-12-31")
     program = DynamicProgram(OUModel.from_dict(frozen["model"]), days)
     days_left = len(days) - np.arange(len(days))
-    on_pace = np.round(YEARLY_CYCLES * days_left / len(days)).astype(int)
-    # The last two weeks are left out: there a single cycle swings the line.
+    # "On schedule": the 250 cycles are used up evenly, so 125 are left at mid-year.
+    on_schedule = np.round(YEARLY_CYCLES * days_left / len(days)).astype(int)
+    # The last two weeks are left out. With so few days left, one cycle more or less
+    # changes the threshold a lot, and the lines jump up and down.
     shown = days[days <= "2025-12-15"]
     fig, ax = new_figure(
-        "The fewer cycles left, the more a day must earn",
-        "Least a day must earn before the dynamic program trades (EUR, 7-day average)",
+        "The fewer cycles left, the higher the threshold for trading",
+        "Lowest daily earnings at which strategy 2 trades (EUR, 7-day average)",
         shown,
     )
     ax.set_ylim(0, 120)
     cases = {
-        -20: ("20 fewer cycles left\nthan on pace", DARK_BLUE, 112),
-        0: ("On pace: cycles left\nspread evenly over\nthe rest of the year", BLUE, 40),
-        20: ("20 more cycles left\nthan on pace", LIGHT_BLUE, 6),
+        -20: ("20 fewer cycles left\nthan on schedule", DARK_BLUE, 112),
+        0: ("On schedule: 250\ncycles used evenly\nover the year", BLUE, 40),
+        20: ("20 more cycles left\nthan on schedule", LIGHT_BLUE, 6),
     }
     for extra, (name, color, name_y) in cases.items():
-        left = on_pace + extra
+        left = on_schedule + extra
         use = np.flatnonzero((left >= 1) & (left <= YEARLY_CYCLES))
-        bar = pd.Series([least_to_trade(program, i, left[i]) for i in use], index=days[use])
-        bar = bar.rolling(7, center=True, min_periods=1).mean()[: shown[-1]]
-        bar = bar[bar <= ax.get_ylim()[1]]
-        ax.plot(bar.index, bar, color=color, clip_on=False)
+        line = pd.Series([trading_threshold(program, i, left[i]) for i in use], index=days[use])
+        line = line.rolling(7, center=True, min_periods=1).mean()[: shown[-1]]
+        line = line[line <= ax.get_ylim()[1]]
+        ax.plot(line.index, line, color=color, clip_on=False, zorder=3)
         name_line(ax, name_y, name, color=color)
-    save(fig, "bar.png")
+    save(fig, "threshold.png")
 
 
 def draw_gap():
-    """Figure 2: earnings so far in 2025, minus those of perfect foresight."""
+    """Figure 2: cumulative earnings in 2025, minus those of perfect foresight."""
     daily = pd.read_csv(ROOT / "results" / "test_2025_daily.csv", index_col="day", parse_dates=True)
     earned = daily.drop(columns="earnings").mul(daily["earnings"], axis=0).fillna(0).cumsum()
     gap = earned.sub(earned[FORESIGHT], axis=0)
     fig, ax = new_figure(
-        "Running out of cycles early is what costs money",
-        "2025: earnings so far, minus those of perfect foresight (EUR)",
+        "Strategies that run out of cycles early fall behind",
+        "2025: cumulative earnings minus those of perfect foresight (EUR)",
         gap.index,
     )
     ax.set_ylim(-4000, 2000)
@@ -122,13 +131,13 @@ def draw_gap():
     ax.yaxis.set_major_formatter(lambda v, _: f"{v:,.0f}".replace("-", "\u2212"))
     foresight = {"color": MUTED, "lw": 1.5, "ls": (0, (4, 2.7))}
     ax.axhline(0, zorder=1, **foresight)
-    name_line(ax, 0, "Perfect foresight", **foresight)
+    name_line(ax, 0, "3 Perfect foresight", **foresight)
     lines = {
         NAIVE: ("Naive", "#b5b5b5", -3680),
-        FIXED: ("Fixed bar", "#7a7a7a", -1480),
-        SEASONAL: ("Deterministic, seasonal", ORANGE, -1110),
-        PROGRAM: ("Dynamic program", BLUE, -740),
-        BOOSTED: ("Deterministic, boosting", AQUA, -370),
+        FIXED: ("Fixed threshold", "#7a7a7a", -1480),
+        SEASONAL: ("1 Deterministic, seasonal", ORANGE, -1110),
+        PROGRAM: ("2 Dynamic program", BLUE, -740),
+        BOOSTED: ("4 Deterministic, boosting", AQUA, -370),
     }
     for column, (name, color, name_y) in lines.items():
         ax.plot(gap.index, gap[column], color=color)
@@ -143,5 +152,5 @@ def save(fig, name):
 
 
 if __name__ == "__main__":
-    draw_bar()
+    draw_threshold()
     draw_gap()

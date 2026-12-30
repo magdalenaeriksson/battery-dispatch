@@ -1,3 +1,5 @@
+"""The price model: transformation, estimation and forecast."""
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -10,7 +12,7 @@ MODEL = OUModel(40.0, (1.3, 0.1, -0.3, 0.2, 0.0, -0.2, 0.6, 0.1, -0.5), 0.45, 0.
 
 @pytest.mark.parametrize("scale", [5, 30, 100])
 def test_density_in_euros_integrates_to_one(scale):
-    # Fails if the Jacobian is missing.
+    # Every probability density has a total of 1. This fails if the Jacobian is missing.
     area = quad(lambda x: np.exp(log_density(x, 1.0, 0.6, scale)), -20 * scale, 60 * scale, limit=500)[0]
     assert area == pytest.approx(1, abs=1e-4)
 
@@ -21,6 +23,7 @@ def test_transform_handles_zero_and_losses():
 
 
 def test_fit_recovers_known_parameters():
+    # Simulate 20 years from known parameters, then estimate them from the simulated data.
     days = pd.date_range("2000-01-01", "2019-12-31")
     earnings = pd.Series(MODEL.simulate(days, 1, seed=1)[0], index=days)
     earnings.iloc[[100, 101, 2500]] = np.nan

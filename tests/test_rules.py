@@ -1,4 +1,14 @@
-"""The four rules every strategy must obey."""
+"""Rules that every strategy must obey.
+
+1. No strategy earns more than perfect foresight.
+2. Without a yearly limit there is nothing to save cycles for, so all strategies trade on
+   exactly the profitable days.
+3. No strategy uses information from the future: changing later prices must not change
+   earlier decisions.
+4. Without uncertainty, strategies 1 and 2 earn the same (see test_dynamic_program.py).
+
+Strategy 4 takes longer to set up and has its own tests in test_ml.py.
+"""
 
 import numpy as np
 import pytest
@@ -6,7 +16,7 @@ import pytest
 from battery.strategies import (
     DynamicProgram,
     deterministic,
-    fixed_bar,
+    fixed_threshold,
     naive,
     perfect_foresight,
     run,
@@ -18,10 +28,10 @@ LIMITS = [1, 60, 250]
 
 
 def all_strategies(model, days, cycles):
-    """Every strategy that must work without hindsight, as {name: decide}."""
+    """All strategies except perfect foresight and strategy 4, as {name: decide}."""
     return {
         "naive": naive(),
-        "fixed bar": fixed_bar(45.0, len(days)),
+        "fixed threshold": fixed_threshold(45.0, len(days)),
         "deterministic": deterministic(seasonal_forecast(model, days)),
         "dynamic program": DynamicProgram(model, days, cycles).decide,
     }
@@ -58,7 +68,8 @@ def test_no_strategy_uses_the_future(model, year, earnings, day):
     for name, decide in all_strategies(model, year, 250).items():
         before, after = run(decide, earnings, 250), run(decide, scrambled, 250)
         assert (before[:, upto] == after[:, upto]).all(), name
-    # Perfect foresight does look ahead, so this check is able to fail.
+    # Perfect foresight does use the future, so its decisions must change. This shows that
+    # the test would notice a strategy that looks ahead.
     before, after = perfect_foresight(earnings), perfect_foresight(scrambled)
     assert (before[:, upto] != after[:, upto]).any()
 

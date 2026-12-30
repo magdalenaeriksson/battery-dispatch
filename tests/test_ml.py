@@ -1,3 +1,5 @@
+"""Strategy 4 (gradient boosting), and that the test year cannot influence calibration."""
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -57,6 +59,7 @@ def test_forecast_uses_the_training_inputs_and_the_same_conversion(model, earnin
 
 
 def test_strategy_4_obeys_the_rules(model, year, decide):
+    # The first two rules of test_rules.py. The next test covers use of the future.
     earnings = model.simulate(year, 5, seed=22)
     best = total(earnings, perfect_foresight(earnings))
     assert (total(earnings, run(decide, earnings)) <= best + 1e-6).all()
@@ -73,6 +76,7 @@ def test_strategy_4_does_not_use_the_future(model, year, decide):
 
 
 def test_test_year_cannot_change_the_calibration(earnings):
+    # Change all 2025 earnings. Everything estimated up to 2024 must stay exactly the same.
     changed = earnings.copy()
     changed["2025"] = 5 * changed["2025"] + 100
     windows = ["2024-07-01", "2024-10-01"]

@@ -1,4 +1,9 @@
-"""The 2025 test. The only script that loads 2025 prices. Run once, choices frozen."""
+"""The test: run every strategy on 2025 with the parameters saved by calibrate.py.
+
+This is the only script that loads 2025 prices. All parameters and choices were fixed and
+committed before it was first run, so the results show how the strategies perform on a year
+that had no influence on them.
+"""
 
 import json
 from pathlib import Path
@@ -23,6 +28,8 @@ YEAR = 2025
 
 
 def main():
+    # The price model and boosting settings are read from file. Training the boosting model
+    # and computing the fixed threshold is repeated here, using 2023-2024 only.
     frozen = json.loads((RESULTS / "params.json").read_text())
     prices = load_prices(last_day=TEST_END)
     earnings = daily_earnings(prices)
@@ -30,7 +37,7 @@ def main():
         earnings, CALIBRATION_END, model=OUModel.from_dict(frozen["model"]), settings=frozen["boosting"]
     )
 
-    assert calibration.bar == frozen["fixed_bar"]
+    assert calibration.threshold == frozen["fixed_threshold"]
 
     traded = run_year(calibration, earnings, YEAR)
     result = summarise(earnings, traded)
@@ -38,6 +45,7 @@ def main():
     errors = forecast_errors(calibration, earnings, YEAR)
     level, facts = level_check(calibration.model, earnings, YEAR)
 
+    # Check: do days with suspicious prices matter? Run again as if they were missing.
     flags = flag_days(prices)
     flags = flags[flags["day"].dt.year == YEAR]
     blocked = earnings.copy()

@@ -1,7 +1,13 @@
-"""Strategy 4's forecast: gradient boosting on the same transformed earnings.
+"""The forecast of strategy 4: gradient boosting.
 
-One training example is a pair (today, a later day): what was known today, how far
-ahead the later day is, and what a cycle earned on it.
+Gradient boosting adds up many small decision trees, each correcting the errors of those
+before it. It replaces the forecast of the price model in strategy 1. The decision rule
+stays the same, so the two strategies differ only in their forecast.
+
+One training example is a pair of days: "today" and a later day. The inputs are what was
+known today, the later day's date, and the number of days between them. The target is what
+a cycle earned on the later day. The earnings are transformed with asinh as in ou.py and
+converted back in the same way, so both forecasts aim at the median.
 """
 
 from itertools import product
@@ -13,15 +19,21 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 
 from battery.ou import fit, to_euros, to_model
 
-HISTORY_DAYS = 28
+HISTORY_DAYS = 28  # days of past earnings needed for one forecast
 MAX_DAYS_AHEAD = 365
-LEARNING_RATE = 0.05
+LEARNING_RATE = 0.05  # how much each new tree is allowed to correct
+
+# Settings to choose between, scored by tune(). Few leaves (end points) per tree and many
+# examples per leaf give a simple model that is less likely to fit random noise.
 GRID = {"max_leaf_nodes": [3, 4, 8, 16], "min_samples_leaf": [500, 2000, 5000, 10000]}
 TREES = [25, 50, 100, 200, 400]
 
 
 def recent(values):
-    """Today's value and the 7- and 28-day averages. Last column is today."""
+    """Today's value and its averages over the last 7 and 28 days, one row per path.
+
+    values has one column per day, and the last column is today.
+    """
     values = np.atleast_2d(values)
     return np.column_stack(
         [values[:, -1], np.nanmean(values[:, -7:], axis=1), np.nanmean(values[:, -28:], axis=1)]
@@ -29,7 +41,11 @@ def recent(values):
 
 
 def inputs(recent_values, target_days, days_ahead):
-    """One row per target day: time of year, weekday, recent earnings, days ahead."""
+    """The model's inputs, one row per target day (the day that is forecast).
+
+    Columns: time of year as sine and cosine, day of the week (0 = Monday), the three
+    values from recent(), and the number of days ahead.
+    """
     angle = 2 * np.pi * target_days.day_of_year.to_numpy() / 365.25
     return np.column_stack(
         [
@@ -43,10 +59,11 @@ def inputs(recent_values, target_days, days_ahead):
 
 
 def make_pairs(earnings, scale):
-    """All (today, later day) pairs in a series of earnings.
+    """All pairs of a "today" and a later day (the target) in a series of daily earnings.
 
-    Returns the inputs, the transformed earnings of the later day, and a table with
-    both dates, days ahead and the later day's earnings in EUR.
+    Returns the inputs, the target day's transformed earnings, and a table with both dates,
+    the number of days between them and the target day's earnings in EUR. Pairs that involve
+    a missing day are left out.
     """
     value, days = to_model(earnings, scale), earnings.index
     known = ~np.isnan(value)
@@ -73,20 +90,23 @@ def make_pairs(earnings, scale):
 
 
 def make_regressor(settings):
+    """A boosting model that has not been trained yet."""
     return HistGradientBoostingRegressor(
         learning_rate=LEARNING_RATE, early_stopping=False, random_state=0, **settings
     )
 
 
 def train(earnings, scale, settings):
+    """Train a boosting model on all pairs of days in the given earnings."""
     x, y, _ = make_pairs(earnings, scale)
     return make_regressor(settings).fit(x, y)
 
 
 def boosted_forecast(regressor, scale, days, history):
-    """Forecast function for strategies.deterministic.
+    """Turn a trained model into a forecast function for strategies.deterministic.
 
-    history holds the earnings of the days just before days[0].
+    days are the days of the year to run. history holds the earnings of the days just before
+    it, which are needed for the 28-day average during the first weeks.
     """
     history = to_model(np.asarray(history, dtype=float)[-HISTORY_DAYS:], scale)
 
@@ -104,12 +124,15 @@ def boosted_forecast(regressor, scale, days, history):
 
 
 def tune(earnings, window_starts):
-    """Choose settings by MAE in EUR on time-ordered windows.
+    """Choose the boosting settings with the lowest mean absolute error (MAE) in EUR.
 
-    For each window start: train on pairs that lie entirely before it, then forecast
-    from every later day to the end of the series. The windows are independent, so
-    they run side by side. Returns the best settings, a table with every score, and
-    the scores of strategy 1's seasonal forecast fitted on the same days.
+    For each date in window_starts, train on the days before it and score the forecasts made
+    from that date on. Training data thus always comes before the data used for scoring, as
+    in real use. The settings with the lowest MAE averaged over all windows are chosen.
+
+    Returns the chosen settings, a table with every score, and for comparison the scores of
+    strategy 1's forecast, fitted on the same days. The windows do not depend on each other,
+    so they are computed in parallel.
     """
     starts = pd.to_datetime(window_starts)
     windows = Parallel(n_jobs=len(starts))(delayed(_score_window)(earnings, s) for s in starts)
@@ -122,9 +145,10 @@ def tune(earnings, window_starts):
 
 
 def _score_window(earnings, start):
-    """MAE in EUR of every setting, and of the seasonal forecast, for one window.
+    """MAE in EUR of every setting, and of strategy 1's forecast, for one window.
 
-    The scale is also fitted on the days before the start only.
+    The price model, which supplies the asinh scale, is also fitted only on days before
+    the start of the window.
     """
     model = fit(earnings[earnings.index < start])
     x, y, pairs = make_pairs(earnings, model.scale)
@@ -135,6 +159,8 @@ def _score_window(earnings, start):
     for leaves, leaf_size in product(*GRID.values()):
         settings = {"max_leaf_nodes": leaves, "min_samples_leaf": leaf_size}
         regressor = make_regressor({**settings, "max_iter": max(TREES)}).fit(x[before], y[before])
+        # staged_predict gives the forecast after 1, 2, 3, ... trees, so training once with
+        # the largest number of trees is enough to score all the smaller numbers too.
         for trees, value in enumerate(regressor.staged_predict(x[after]), start=1):
             if trees in TREES:
                 error = np.abs(to_euros(value, model.scale) - truth).mean()
@@ -145,7 +171,7 @@ def _score_window(earnings, start):
 
 
 def seasonal_values(model, earnings, pairs):
-    """Strategy 1's forecast for a table of (today, later day) pairs."""
+    """Strategy 1's forecast (EUR) for a table of pairs from make_pairs."""
     deviation = pd.Series(
         to_model(earnings, model.scale) - model.season(earnings.index), index=earnings.index
     )
