@@ -188,17 +188,45 @@ The threshold is calculated as in strategy 1, but with a different forecast:
 
 Let the expected level of earnings adjust during the year. From April to June 2025, a cycle earned about twice what the model expected, but the model kept expecting a return to normal within days. If it could learn that the level had changed, the threshold would rise sooner and leave more cycles for the best days.
 
-## Run it
+## Run it yourself
+
+You do not need to run anything to see the results: all tables are already in [results/](results/) and the figures in [figures/](figures/). The steps below let you reproduce them on your own computer.
+
+You need [Python 3.12](https://www.python.org/downloads/), [Git](https://git-scm.com/downloads) and a terminal, which is a window where you type commands (the app "Terminal" on a Mac). The commands are written for Mac and Linux. Step 2 shows what is different on Windows.
+
+**Step 1: download the project.** Open a terminal and type:
 
 ```
-python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m pytest        # check the code, e.g. that no strategy uses future prices
-.venv/bin/python calibrate.py     # estimate parameters, trial run on 2024, simulated years
-.venv/bin/python backtest.py      # the test on 2025
-.venv/bin/python figures.py       # draw the two figures
+git clone https://github.com/magdalenaeriksson/battery-dispatch.git
+cd battery-dispatch
 ```
 
-The terms used in the code and the purpose of each module are explained in [battery/\_\_init\_\_.py](battery/__init__.py). All result tables are in [results/](results/).
+The first command downloads the project into a new folder called `battery-dispatch`, inside the folder where the terminal is open. The second command (`cd` = change directory) moves into that folder. **All commands below must be run from there.** You do not need to fork the project. A fork is only useful if you want your own copy on GitHub.
+
+**Step 2: install the Python packages.** This is only needed once:
+
+```
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+The first command creates a separate Python environment in the folder `.venv`, so that nothing else on your computer is affected. The second activates it, and the third installs the packages this project uses. On Windows, replace the first two commands with `py -3.12 -m venv .venv` and `.venv\Scripts\activate`.
+
+If you close the terminal and come back later, move into the project folder with `cd` and activate the environment again. Then continue with step 3.
+
+**Step 3: run the project.** Run the commands one at a time, in this order:
+
+| Command | What it does |
+|---|---|
+| `python -m pytest` | Checks that the code works as intended, for example that no strategy uses future prices. It should end with "57 passed". |
+| `python calibrate.py` | Estimates all parameters from 2023-2024, does the trial run on 2024, and runs the simulated years. |
+| `python backtest.py` | Runs the test on 2025 with the estimated parameters. |
+| `python figures.py` | Draws the two figures in this README. |
+
+Each command takes from a few seconds to a few minutes. The last three save their results in `results/` or `figures/`, replacing the files that are already there. The numbers should be the same as in this README.
+
+To read the code, start with [battery/\_\_init\_\_.py](battery/__init__.py). It explains the terms used and what each file does.
 
 ## Data
 
