@@ -34,6 +34,8 @@ The function asinh behaves like a logarithm for large values, so a few extreme d
 
 Four strategies are compared with each other and with two simple rules. All except perfect foresight decide one day at a time, using only prices already published. They never trade at a loss, and once there is a cycle for every remaining day, they trade on every profitable day.
 
+**Planning horizon.** When a strategy decides about a day, actual prices are known up to and including that day. Strategies 1, 2 and 4 also estimate the earnings of every later day up to 31 December, when unused cycles expire. The battery starts and ends each day empty, so no energy is carried over to the next day.
+
 | Strategy | When does it trade? |
 |---|---|
 | Naive (simple rule) | On every profitable day, until the cycles are used up. |
