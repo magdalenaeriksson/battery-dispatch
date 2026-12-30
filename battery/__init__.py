@@ -13,7 +13,9 @@ cycles left     Cycles that may still be used this year. Starts at 250.
 threshold       The lowest earnings at which a strategy trades today. Ideally this is the
                 opportunity cost of a cycle: what the cycle would be expected to earn if it
                 were kept for a later day.
-seasonal value  What is typical for a date, given the time of year and the day of the week.
+seasonal value  The expected value of a day's transformed earnings, asinh(earnings / scale), if
+                only its date is known: the day of the year, and whether it is a weekday, a
+                Saturday or a Sunday.
 deviation       How far a day lies above or below its seasonal value.
 path            One year of daily earnings, real or simulated. The strategies handle many
                 paths at once: tables have one row per path and one column per day.

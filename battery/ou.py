@@ -6,7 +6,8 @@
 First line. asinh(x) = log(x + sqrt(x^2 + 1)) behaves like a logarithm when x is large, so
 a few extreme days do not dominate the fit. Unlike a logarithm, it also accepts zero and
 negative earnings. The scale (EUR) sets roughly where the logarithmic behaviour begins.
-Values on this scale are called "transformed" below.
+Values on this scale are called "transformed" below. The seasonal value is the expected value
+of the transformed earnings if only the date is known. The deviation is the rest.
 
 Second line. The deviation follows an Ornstein-Uhlenbeck (OU) process: it is pulled back
 towards zero while new random shocks arrive. In daily steps, phi is the share of today's
@@ -37,7 +38,7 @@ def to_euros(value, scale):
 
 
 def season_matrix(days):
-    """Explanatory variables of the seasonal value: one row per day, nine columns.
+    """Explanatory variables of the regression for the seasonal value: a row per day, 9 columns.
 
     Three columns describe a yearly wave: a constant, a sine and a cosine. They are repeated
     for Saturdays and for Sundays (zero on other days), so that the difference between
@@ -61,7 +62,7 @@ class OUModel:
     sigma: float
 
     def season(self, days):
-        """Seasonal value of each day (transformed)."""
+        """Expected transformed earnings of each day if only its date is known."""
         return season_matrix(days) @ np.array(self.season_weights)
 
     @property
