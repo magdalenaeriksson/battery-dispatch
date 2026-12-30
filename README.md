@@ -109,19 +109,33 @@ If these forecasts were exactly right, the best plan would be to use the $n$ cyc
 
 ### Strategy 2: all possible outcomes
 
-Instead of using one forecast, this strategy averages over everything that could happen. Let $W_t(n, x)$ be the expected total earnings, in EUR, from all days after day $t$, if $n$ cycles are left for those days and today's deviation is $x$. After 31 December there is nothing left to earn, so $W_T = 0$. From there, the calculation goes backwards one day at a time:
+Instead of using one forecast, this strategy takes into account that later days can turn out in many ways. Let $W_t(n, x)$ be the expected total earnings, in EUR, from all days after day $t$, if $n$ cycles are left for those days and today's deviation is $x$. After 31 December there is nothing left to earn, so $W_T = 0$. From there, the calculation goes backwards one day at a time:
 
 ```math
-W_t(n, x) = \text{average over } \varepsilon \text{ of } \ \max \Big( \underbrace{W_{t+1}(n, x')}_{\text{wait}}, \ \underbrace{E_{t+1} + W_{t+1}(n-1, x')}_{\text{trade}} \Big)
+W_t(n, x) = \text{expected value of } \ \max \Big( \underbrace{W_{t+1}(n, x')}_{\text{wait}}, \ \underbrace{E_{t+1} + W_{t+1}(n-1, x')}_{\text{trade}} \Big)
 ```
 
-Here $\varepsilon$ is tomorrow's random shock, and $x' = \varphi x + \sigma \varepsilon$ is the deviation it leads to. Together with the seasonal value, $x'$ determines tomorrow's earnings $E_{t+1}$. The function max picks the better of the two options: wait and keep all $n$ cycles, or trade and have $n-1$ left.
+Tomorrow's earnings are not known yet, because they depend on tomorrow's random shock $\varepsilon$. The shock gives tomorrow's deviation $x' = \varphi x + \sigma \varepsilon$, and with it tomorrow's earnings $E_{t+1}$. The expected value is calculated in three steps:
+
+1. Take 21 possible shocks, from very bad to very good, each with its probability.
+2. For each shock, calculate what tomorrow would earn and pick the better option (max): wait and keep all $n$ cycles, or trade and have $n-1$ left.
+3. Average the 21 results, weighted by their probabilities.
 
 The threshold is what the later days are expected to lose if one cycle is used today:
 
 ```math
 \theta_t = W_t(n, x_t) - W_t(n-1, x_t)
 ```
+
+**Example:** today is 29 December and one cycle is left. Today earns EUR 58, exactly its seasonal value, so $x = 0$. To keep it short, the example uses 3 possible shocks instead of 21. Amounts are in EUR:
+
+| Tomorrow, 30 December | Probability | Trade tomorrow | Wait for 31 December | Better option |
+|---|---:|---:|---:|---|
+| Bad day ($\varepsilon$ = −1.73) | 1/6 | 11 | 39 | wait: 39 |
+| Normal day ($\varepsilon$ = 0) | 4/6 | 57 | 64 | wait: 64 |
+| Good day ($\varepsilon$ = 1.73) | 1/6 | 144 | 97 | trade: 144 |
+
+The expected value is 1/6 × 39 + 4/6 × 64 + 1/6 × 144 = EUR 73. Without the last cycle, the later days would earn nothing, so the threshold is 73 − 0 = EUR 73. Today earns only EUR 58, so the battery waits.
 
 ![Threshold of strategy 2 over the year, for three different numbers of cycles left](figures/threshold.png)
 
